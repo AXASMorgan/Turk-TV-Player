@@ -3,8 +3,7 @@ import os
 import sys
 from pathlib import Path
 
-# VLC 3.0.x Wayland'de gömülü videoyu desteklemediği için
-# Qt'yi XWayland (xcb) backend'ine zorluyoruz.
+# Wayland'de VLC pencere gömme X11 gerektirir; Qt'yi xcb'ye sabitle
 if os.environ.get("XDG_SESSION_TYPE") == "wayland":
     os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 

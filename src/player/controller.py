@@ -1,4 +1,5 @@
 """VLC tabanlı oynatma denetleyicisi."""
+import os
 import sys
 from typing import Optional
 from src.utils.logger import get_logger
@@ -13,9 +14,7 @@ class PlayerController:
         self._available = False
         self._paused = False
         try:
-            # Windows'ta VLC DLL'lerini bulmak için yol ekle
             if sys.platform == "win32":
-                import os
                 for candidate in (
                     r"C:\Program Files\VideoLAN\VLC",
                     r"C:\Program Files (x86)\VideoLAN\VLC",
@@ -29,19 +28,25 @@ class PlayerController:
 
             args = ["--quiet"]
             if sys.platform.startswith("linux"):
-                # Wayland/X11 altında gömülü pencere için gerekli
                 args.append("--vout=xcb_x11")
+
+            # Frozen (paketlenmiş) modda VLC eklentilerini _MEIPASS'tan yükle
+            if getattr(sys, "frozen", False):
+                base = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
+                plugin_path = os.path.join(base, "vlc", "plugins")
+                if os.path.isdir(plugin_path):
+                    args.append(f"--plugin-path={plugin_path}")
+                    logger.info("VLC plugin yolu: %s", plugin_path)
+                else:
+                    logger.warning("VLC plugin klasörü pakette yok: %s", plugin_path)
+                logger.info("_MEIPASS: %s", base)
 
             self._instance = vlc.Instance(*args)
             self._player = self._instance.media_player_new()
             self._available = True
-            logger.info("VLC motoru hazır (%s)", sys.platform)
+            logger.info("VLC motoru hazır (%s, %s)", sys.platform, vlc.libvlc_get_version())
         except Exception as e:
             logger.error("VLC başlatılamadı: %s", e)
-            if sys.platform == "win32":
-                logger.error(
-                    "VLC kurulu mu? https://www.videolan.org/vlc/ adresinden indir."
-                )
 
     @property
     def is_available(self) -> bool:

@@ -31,6 +31,7 @@ from src.providers.rizeturk import RizeTurkProvider
 from src.providers.showtv import ShowTVProvider
 from src.providers.sozcutv import SozcutvProvider
 from src.providers.startv import StarTVProvider
+from src.providers.teve2 import Teve2Provider
 from src.providers.tgrtbelgesel import TgrtbelgeselProvider
 from src.providers.tgrthaber import TGRTHaberProvider
 from src.providers.trt import TRT1Provider
@@ -51,7 +52,6 @@ from src.providers.tv100 import TV100Provider
 from src.providers.tv24 import Tv24Provider
 from src.providers.tv8 import TV8Provider
 from src.providers.tv85 import Tv85Provider
-from src.providers.teve2 import Teve2Provider
 
 
 PROVIDERS: Dict[str, Type[ChannelProvider]] = {
