@@ -12,9 +12,7 @@ class Tv24Provider(ChannelProvider):
     category = "Haber"
 
     STREAM_URLS = [
-        "https://tv.ensonhaber.com/tv24/tv24.m3u8",
-        "https://streams.uzunmuhalefet.com/stream/35b6fa6f-7915-4303-8198-30c2d7b82929.m3u8",
-        "https://turkmedya-live.ercdn.net/tv24/tv24_720p.m3u8",
+        "https://kanal24-live.lg.mncdn.com/kanal24_turkmedya/live_480p1250000kbps/index.m3u8",
     ]
 
     def get_stream_url(self) -> StreamResult:

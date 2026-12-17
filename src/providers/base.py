@@ -17,14 +17,29 @@ class ChannelProvider(ABC):
 
     @staticmethod
     def _is_reachable(url: str) -> bool:
-        """URL'nin erişilebilir olup olmadığını kontrol eder."""
+        """URL'nin erişilebilir olup olmadığını kontrol eder.
+
+        HEAD yerine GET kullanır; bazı sunucular HEAD'i reddeder.
+        User-Agent başlığı ekler; bazı CDN'ler aksi halde 403 döner.
+        """
         try:
-            resp = requests.head(
+            resp = requests.get(
                 url,
-                timeout=5,
+                timeout=10,
+                stream=True,  # sadece başlıkları al, gövdeyi indirme
                 allow_redirects=True,
-                headers={"User-Agent": "Mozilla/5.0"},
+                headers={
+                    "User-Agent": (
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        "Chrome/120.0.0.0 Safari/537.36"
+                    ),
+                    "Accept": "*/*",
+                },
             )
-            return resp.status_code < 400
+            # 2xx veya 3xx başarılı sayılır
+            ok = resp.status_code < 400
+            resp.close()
+            return ok
         except requests.RequestException:
             return False

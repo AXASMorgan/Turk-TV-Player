@@ -1,10 +1,9 @@
-"""Video oynatma sayfası - otomatik gizlenen kontroller."""
-import os
+"""Video oynatma sayfası - FontAwesome ikonlu modern kontroller."""
 import sys
 import qtawesome as qta
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
-    QSlider, QFrame, QSizePolicy,
+    QSlider, QFrame, QSizePolicy, QStackedWidget,
 )
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QSize
 from PyQt6.QtGui import QShortcut, QKeySequence, QCursor
@@ -43,7 +42,7 @@ def _make_icon_button(icon_name: str, tooltip: str,
 
 
 class PlayerPage(QWidget):
-    """Video alanı + otomatik gizlenen kontrol çubukları."""
+    """Video alanı + üst/alt kontrol çubukları + durum katmanı."""
 
     back_requested = pyqtSignal()
 
@@ -66,12 +65,14 @@ class PlayerPage(QWidget):
         self._build_ui()
         self._setup_shortcuts()
 
+    # ---------- UI ----------
+
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        # Üst bar
+        # Top bar
         self._top_bar = QFrame()
         self._top_bar.setStyleSheet(f"QFrame {{ background-color: {COLOR_BG}; }}")
         self._top_bar.setFixedHeight(52)
@@ -107,15 +108,36 @@ class PlayerPage(QWidget):
         top_layout.addStretch(1)
         layout.addWidget(self._top_bar)
 
-        # Video alanı
+        # Video stack: page 0 = video, page 1 = status label
+        self._video_stack = QStackedWidget()
+        self._video_stack.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
+
         self._video_frame = QFrame()
         self._video_frame.setStyleSheet("QFrame { background-color: #000; }")
         self._video_frame.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
-        layout.addWidget(self._video_frame, stretch=1)
+        self._video_stack.addWidget(self._video_frame)  # index 0
 
-        # Alt bar
+        self._status_label = QLabel()
+        self._status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._status_label.setWordWrap(True)
+        self._status_label.setStyleSheet(f"""
+            QLabel {{
+                background-color: {COLOR_BG};
+                color: {COLOR_TEXT};
+                font-size: 16px;
+                padding: 40px;
+            }}
+        """)
+        self._video_stack.addWidget(self._status_label)  # index 1
+
+        self._video_stack.setCurrentIndex(1)
+        layout.addWidget(self._video_stack, stretch=1)
+
+        # Bottom bar
         self._bottom_bar = QFrame()
         self._bottom_bar.setStyleSheet(f"QFrame {{ background-color: {COLOR_BG}; }}")
         self._bottom_bar.setFixedHeight(60)
@@ -136,6 +158,7 @@ class PlayerPage(QWidget):
             }}
             QPushButton:hover {{ background-color: {COLOR_ACCENT_HOVER}; }}
             QPushButton:pressed {{ background-color: {COLOR_ACCENT_PRESS}; }}
+            QPushButton:disabled {{ background-color: #2a3a5e; }}
         """)
         self.play_button.clicked.connect(self._toggle_pause)
         bottom_layout.addWidget(self.play_button)
@@ -167,7 +190,8 @@ class PlayerPage(QWidget):
             }}
             QSlider::handle:horizontal {{
                 background: {COLOR_ACCENT};
-                width: 12px; height: 12px; margin: -4px 0; border-radius: 6px;
+                width: 12px; height: 12px;
+                margin: -4px 0; border-radius: 6px;
             }}
             QSlider::handle:horizontal:hover {{ background: {COLOR_ACCENT_HOVER}; }}
             QSlider::sub-page:horizontal {{
@@ -194,6 +218,9 @@ class PlayerPage(QWidget):
 
         self._set_play_icon(True)
         self._set_mute_icon()
+        self._set_controls_enabled(False)
+
+    # ---------- İkonlar ----------
 
     def _set_play_icon(self, playing: bool) -> None:
         icon_name = "fa6s.pause" if playing else "fa6s.play"
@@ -224,6 +251,15 @@ class PlayerPage(QWidget):
             ))
             self.fullscreen_button.setToolTip("Tam Ekran (F11)")
 
+    def _set_controls_enabled(self, enabled: bool) -> None:
+        self.play_button.setEnabled(enabled)
+        self.stop_button.setEnabled(enabled)
+        self.mute_button.setEnabled(enabled)
+        self.volume_slider.setEnabled(enabled)
+        self.fullscreen_button.setEnabled(enabled)
+
+    # ---------- Kısayollar ----------
+
     def _setup_shortcuts(self) -> None:
         for key, slot in [
             (Qt.Key.Key_Escape, self.back_requested.emit),
@@ -238,6 +274,8 @@ class PlayerPage(QWidget):
             sc.setContext(Qt.ShortcutContext.ApplicationShortcut)
             sc.activated.connect(slot)
 
+    # ---------- Yaşam döngüsü ----------
+
     def set_channel(self, channel: Channel) -> None:
         self._channel = channel
         self.title_label.setText(channel.name)
@@ -247,83 +285,127 @@ class PlayerPage(QWidget):
         else:
             self.category_badge.setVisible(False)
 
+    def show_loading(self, message: str) -> None:
+        """URL henüz hazır değilken gösterilir - VLC'ye dokunmaz."""
+        self._pending_url = None
+        self._attached = False
+        self._status_label.setText(f"⏳ {message}")
+        self._video_stack.setCurrentIndex(1)
+        self._set_controls_enabled(False)
+        self._show_controls()
+        self._hide_timer.stop()
+
+    def show_error(self, message: str) -> None:
+        """URL alınamadığında gösterilir."""
+        self._pending_url = None
+        self._status_label.setText(
+            f"✖ {message}\n\nBaşka bir kanal seçin veya ESC ile geri dönün."
+        )
+        self._video_stack.setCurrentIndex(1)
+        self._set_controls_enabled(False)
+        self._show_controls()
+        self._hide_timer.stop()
+
     def play(self, url: str) -> None:
+        """Video sayfasına geç, VLC'yi bağla ve oynat."""
         self._pending_url = url
-        if self._attached:
-            self._do_play(url)
+        self._video_stack.setCurrentIndex(0)  # video page
+        self._set_controls_enabled(True)
+        self._show_controls()
+        self._hide_timer.start(3000)
+        # Video frame'in görünür olmasını bekle, sonra bağla + oynat
+        QTimer.singleShot(0, self._attach_and_play)
+
+    def _attach_and_play(self) -> None:
+        self._attach_vlc()
+        if self._pending_url:
+            url = self._pending_url
             self._pending_url = None
+            self._do_play(url)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        if not self._attached:
-            self._attach_vlc()
-        if self._pending_url:
-            self._do_play(self._pending_url)
-            self._pending_url = None
         self._show_controls()
-        self._hide_timer.start(3000)
+        if self._video_stack.currentIndex() == 0:
+            self._hide_timer.start(3000)
         self._cursor_timer.start(100)
-        self._set_play_icon(True)
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
         self._cursor_timer.stop()
         self._hide_timer.stop()
 
+    # ---------- VLC ----------
+
     def _attach_vlc(self) -> None:
         vlc_player = self.controller.get_vlc_player()
         if not vlc_player or not self._video_frame:
             return
         self._video_frame.setAttribute(Qt.WidgetAttribute.WA_NativeWindow, True)
+        win_id = int(self._video_frame.winId())
+        if win_id == 0:
+            logger.warning("Geçersiz winId - VLC bağlanamadı")
+            return
 
-        def do_attach() -> None:
-            win_id = int(self._video_frame.winId())
-            if win_id == 0:
-                return
+        if sys.platform.startswith("win"):
+            try:
+                import ctypes
+                GWL_STYLE = -16
+                WS_CLIPCHILDREN = 0x02000000
+                user32 = ctypes.windll.user32
+                style = user32.GetWindowLongW(win_id, GWL_STYLE)
+                if not (style & WS_CLIPCHILDREN):
+                    user32.SetWindowLongW(
+                        win_id, GWL_STYLE, style | WS_CLIPCHILDREN
+                    )
+                    logger.info("WS_CLIPCHILDREN eklendi")
+            except Exception as e:
+                logger.warning("WS_CLIPCHILDREN eklenemedi: %s", e)
+            vlc_player.set_hwnd(win_id)
+        elif sys.platform.startswith("linux"):
+            vlc_player.set_xwindow(win_id)
+        elif sys.platform == "darwin":
+            vlc_player.set_nsobject(win_id)
 
-            if sys.platform.startswith("win"):
-                # Windows: WS_CLIPCHILDREN stil biti VLC için ZORUNLU
-                try:
-                    import ctypes
-                    GWL_STYLE = -16
-                    WS_CLIPCHILDREN = 0x02000000
-                    user32 = ctypes.windll.user32
-                    style = user32.GetWindowLongW(win_id, GWL_STYLE)
-                    if not (style & WS_CLIPCHILDREN):
-                        user32.SetWindowLongW(
-                            win_id, GWL_STYLE, style | WS_CLIPCHILDREN
-                        )
-                        logger.info("WS_CLIPCHILDREN stili eklendi")
-                except Exception as e:
-                    logger.warning("WS_CLIPCHILDREN eklenemedi: %s", e)
-                vlc_player.set_hwnd(win_id)
-            elif sys.platform.startswith("linux"):
-                vlc_player.set_xwindow(win_id)
-            elif sys.platform == "darwin":
-                vlc_player.set_nsobject(win_id)
-
-            self._attached = True
-            logger.info("VLC video çıkışı bağlandı (winId=%s)", win_id)
-
-        QTimer.singleShot(0, do_attach)
+        self._attached = True
+        logger.info("VLC video çıkışı bağlandı (winId=%s)", win_id)
 
     def _do_play(self, url: str) -> None:
-        self.controller.play(url)
+        self.controller.stop()
+        self.controller.set_volume(self.volume_slider.value())
+        headers = None
+        if self._channel and self._channel.provider_key == "atv":
+            headers = {
+                "Referer": "https://www.atv.com.tr/",
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "Chrome/120.0.0.0 Safari/537.36"
+                ),
+            }
+        self.controller.play(url, headers=headers)
         self._set_play_icon(True)
 
+    # ---------- Kontroller ----------
+
     def _toggle_pause(self) -> None:
+        if not self._attached:
+            return
         playing = self.controller.toggle_pause()
         self._set_play_icon(playing)
         self._show_controls()
         self._hide_timer.start(3000)
 
     def _stop(self) -> None:
+        if not self._attached:
+            return
         self.controller.stop()
         self._set_play_icon(False)
         self._show_controls()
         self._hide_timer.start(3000)
 
     def _toggle_mute(self) -> None:
+        if not self._attached:
+            return
         self.controller.toggle_mute()
         self._set_mute_icon()
         self._show_controls()
@@ -349,11 +431,15 @@ class PlayerPage(QWidget):
             window.showFullScreen()
             self._set_fullscreen_icon(True)
 
+    # ---------- Otomatik gizleme ----------
+
     def _show_controls(self) -> None:
         self._top_bar.setVisible(True)
         self._bottom_bar.setVisible(True)
 
     def _hide_controls(self) -> None:
+        if self._video_stack.currentIndex() != 0:
+            return  # status sayfasındayken gizleme
         if not self._cursor_over_ui():
             self._top_bar.setVisible(False)
             self._bottom_bar.setVisible(False)
@@ -375,7 +461,8 @@ class PlayerPage(QWidget):
             self._last_pos = pos
             if self._cursor_over_ui() or self._cursor_over_video():
                 self._show_controls()
-                self._hide_timer.start(3000)
+                if self._video_stack.currentIndex() == 0:
+                    self._hide_timer.start(3000)
 
     def _cursor_over_video(self) -> bool:
         if not self._video_frame.isVisible():
